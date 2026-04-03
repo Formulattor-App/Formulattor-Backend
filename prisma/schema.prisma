@@ -1,0 +1,87 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model aulas {
+  id         Int        @id @default(autoincrement())
+  nome       String?    @db.VarChar(100)
+  materia_id Int
+  contexto   String?    @db.VarChar(500)
+  conteudo_1 String?
+  conteudo_2 String?
+  materias   materias   @relation(fields: [materia_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  questoes   questoes[]
+}
+
+model materias {
+  id         Int          @id @default(autoincrement())
+  nome       String       @db.VarChar(50)
+  aulas      aulas[]
+  matriculas matriculas[]
+  questoes   questoes[]
+}
+
+model matriculas {
+  id             Int      @id @default(autoincrement())
+  usuario_id     Int
+  materia_id     Int
+  data_matricula DateTime @default(now()) @db.Timestamp(6)
+  materias       materias @relation(fields: [materia_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  usuario        usuario  @relation(fields: [usuario_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model questoes {
+  id         Int         @id @default(autoincrement())
+  materia_id Int
+  enunciado  String      @db.VarChar(255)
+  aula_id    Int
+  aulas      aulas       @relation(fields: [aula_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  materias   materias    @relation(fields: [materia_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  respostas  respostas[]
+  respperg   respperg[]
+}
+
+model respostas {
+  id           Int      @id @default(autoincrement())
+  usuario_id   Int
+  questao_id   Int
+  respperg_id  Int
+  dataresposta DateTime @default(now()) @db.Timestamp(6)
+  questoes     questoes @relation(fields: [questao_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  respperg     respperg @relation(fields: [respperg_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  usuario      usuario  @relation(fields: [usuario_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model respperg {
+  id         Int         @id @default(autoincrement())
+  questao_id Int
+  resposta   String      @db.VarChar(255)
+  verdadeira Boolean
+  respostas  respostas[]
+  questoes   questoes    @relation(fields: [questao_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model usuario {
+  id             Int          @id @default(autoincrement())
+  nome           String       @db.VarChar(50)
+  email          String       @unique @db.VarChar(50)
+  senha          String       @db.VarChar(255)
+  datanascimento DateTime?    @db.Date
+  pontuacao      Int?         @default(0)
+  settings       Json?        @default("{   \"publicAccount\": false,   \"requestConfig\": \"default\", \"foto\": 1 }") @db.Json
+  email_amizades String[]
+  admin          Boolean      @default(false)
+  matriculas     matriculas[]
+  respostas      respostas[]
+}
+
+model pedidoAmizade {
+  id                 Int     @id @default(autoincrement())
+  email_destinatario String?
+  email_remetente    String?
+}
