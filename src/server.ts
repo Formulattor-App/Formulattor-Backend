@@ -13,7 +13,7 @@ import FriendRequestRouter from "./routers/FriendRequestRouter";
 dotenv.config()
 
 const app = fastify();
-const HOST = "localhost";
+const HOST = "0.0.0.0";
 const PORT = 5000;
 
 async function init() {
