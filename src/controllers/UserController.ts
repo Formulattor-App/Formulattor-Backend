@@ -117,15 +117,22 @@ export async function GetTopTenUsers(reply: FastifyReply) {
     }
 }
 
+function NormalizeAtributes(user: TemporaryUser): TemporaryUser {
+    let normalizedUser = user;
+    normalizedUser.senha = null;
+
+    return normalizedUser;
+}
+
 export async function GetUserByEmail(request: FastifyRequest<{ Params: { email: string } }>, reply: FastifyReply){
     const { email } = request.params;
-    const User = await prisma.usuario.findUnique({
+    const User: TemporaryUser | null = await prisma.usuario.findUnique({
         where: {
             email: email
         }
     });
 
-    if (User) return reply.status(200).send(User);
+    if (User) return reply.status(200).send(NormalizeAtributes(User));
     return reply.status(404).send("Usuário não encontrado");
 }
 
@@ -141,9 +148,7 @@ export async function UpdateUser(request: FastifyRequest<{ Body: NewUser }>){
 }
 
 export async function GetUserFriendships(request: FastifyRequest< { Params: { email: string } } >, reply: FastifyReply){
-
     try{
-            
         const { email } =  request.params;
             
         const User = await prisma.usuario.findUnique({
