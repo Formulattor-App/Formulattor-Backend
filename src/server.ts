@@ -19,7 +19,7 @@ const PORT = 5000;
 async function init() {
     try {
         app.register(fastifyCors, {
-            origin: "http://localhost:3000",
+            origin: "*",
             methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
             credentials: true
         });
