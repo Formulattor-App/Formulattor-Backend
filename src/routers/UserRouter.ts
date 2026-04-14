@@ -1,5 +1,5 @@
 import { FastifyInstance } from "fastify";
-import { RegisterNewUser, LoginUser, GetTopTenUsers, GetUserByEmail, UpdateUser, GetUserFriendships, GetUsersStartingWith, RemoveUserFriendship, FriendlyAddFriend } from "../controllers/UserController";
+import { RegisterNewUser, LoginUser, GetTopTenUsers, GetUserByEmail, UpdateUser, GetUserFriendships, GetUsersStartingWith, RemoveUserFriendship, FriendlyAddFriend, DeleteUser } from "../controllers/UserController";
 import Authenticated from "../middlewares";
 
 const UserRouter = (app: FastifyInstance) => {
@@ -82,6 +82,23 @@ const UserRouter = (app: FastifyInstance) => {
         }, handler: async (request, reply) =>{
             const result = await UpdateUser(request);
             return reply.send(result);
+        }
+    });
+
+    app.delete<{ Params: { id: string }}>("/user/delete/:id", {
+        // preHandler: [Authenticated],
+        schema: {
+            params: {
+                type: 'object',
+                properties: {
+                    id: { type: 'string' }
+                },
+                required: ['id']
+            }
+        },
+        handler: async (request, reply) =>{
+            console.log("CHEGOU NO DELETE");
+            await DeleteUser(request, reply);
         }
     });
 

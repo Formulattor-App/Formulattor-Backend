@@ -307,3 +307,27 @@ export async function GetUsersStartingWith(request: FastifyRequest< { Params: { 
     }
 
 }
+
+export async function DeleteUser(request: FastifyRequest< { Params: { id: string } } >, reply: FastifyReply) {
+    try {
+        const { id } = request.params;
+        const userId = Number(id);
+
+        await prisma.matriculas.deleteMany({
+            where: { usuario_id: userId }
+        });
+
+        await prisma.respostas.deleteMany({
+            where: { usuario_id: userId }
+        });
+
+        const deletedUser = await prisma.usuario.delete({
+            where: { id: userId }
+        });
+
+        return reply.send(deletedUser);
+    } catch (error: any) {
+        console.error("ERRO COMPLETO:", error);
+        return reply.status(500).send(error);
+    }
+}
