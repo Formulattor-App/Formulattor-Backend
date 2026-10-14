@@ -59,6 +59,13 @@ const ALTERNATIVAS = [
   { questao_id: 3, resposta: "4", verdadeira: false },
 ];
 
+const CONQUISTAS = [
+  { nome: "primeira-matricula", descricao: "Matriculou-se na primeira matéria", icone: "🎓" },
+  { nome: "primeira-amizade", descricao: "Fez a primeira amizade", icone: "🤝" },
+  { nome: "primeira-aula", descricao: "Assistiu à primeira aula", icone: "📖" },
+  { nome: "maratonista", descricao: "Assistiu a 5 aulas diferentes", icone: "🏃" },
+];
+
 async function main() {
   for (const m of MATERIAS) {
     await prisma.materias.upsert({
@@ -86,6 +93,13 @@ async function main() {
       where: { questao_id: alt.questao_id, resposta: alt.resposta },
     });
     if (!existing) await prisma.respperg.create({ data: alt });
+  }
+  for (const c of CONQUISTAS) {
+    await prisma.conquista.upsert({
+      where: { nome: c.nome },
+      update: { descricao: c.descricao, icone: c.icone },
+      create: c,
+    });
   }
   console.log("Seed de exemplo aplicado.");
 }

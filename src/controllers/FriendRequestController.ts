@@ -1,6 +1,7 @@
 import { FastifyReply, FastifyRequest } from "fastify";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/db";
+import { grantConquista } from "./ProfileController";
 
 function friendList(value: unknown): string[] {
   return Array.isArray(value) ? (value as unknown[]).filter((v): v is string => typeof v === "string") : [];
@@ -136,6 +137,9 @@ export async function AcceptFriendRequest(request: FastifyRequest<{ Params: { id
       ops.push(prisma.pedidoAmizade.delete({ where: { id: Number(otherReq.id) } }));
     }
     await prisma.$transaction(ops);
+
+    await grantConquista(sender.id, "primeira-amizade");
+    await grantConquista(recipient.id, "primeira-amizade");
 
     return reply.status(200).send({ message: "Nova amizade adicionada!" });
   } catch {

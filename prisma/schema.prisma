@@ -16,6 +16,7 @@ model aulas {
   conteudo_2 String?
   materias   materias   @relation(fields: [materia_id], references: [id], onDelete: Restrict, onUpdate: Cascade)
   questoes   questoes[]
+  vistas     aula_vista[]
 }
 
 model materias {
@@ -73,11 +74,42 @@ model usuario {
   senha          String
   datanascimento DateTime?
   pontuacao      Int?         @default(0)
+  descricao      String?
   settings       Json?
   email_amizades Json
   admin          Boolean      @default(false)
   matriculas     matriculas[]
   respostas      respostas[]
+  conquistas     conquista_usuario[]
+  vistas         aula_vista[]
+}
+
+model conquista {
+  id        Int                 @id @default(autoincrement())
+  nome      String              @unique
+  descricao String?
+  icone     String?
+  usuarios  conquista_usuario[]
+}
+
+model conquista_usuario {
+  usuario_id   Int
+  conquista_id Int
+  data         DateTime  @default(now())
+  usuario      usuario   @relation(fields: [usuario_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  conquista    conquista @relation(fields: [conquista_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([usuario_id, conquista_id])
+}
+
+model aula_vista {
+  usuario_id Int
+  aula_id    Int
+  data       DateTime @default(now())
+  usuario    usuario  @relation(fields: [usuario_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  aula       aulas    @relation(fields: [aula_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([usuario_id, aula_id])
 }
 
 model pedidoAmizade {

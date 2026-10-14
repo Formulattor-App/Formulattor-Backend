@@ -1,5 +1,6 @@
 import { FastifyReply, FastifyRequest } from "fastify";
 import { prisma } from "../lib/db";
+import { grantConquista } from "./ProfileController";
 
 export async function JoinCourse(request: FastifyRequest<{ Body: MatriculateType }>, reply: FastifyReply) {
     try {
@@ -46,6 +47,8 @@ export async function JoinCourse(request: FastifyRequest<{ Body: MatriculateType
                 data_matricula: CurrentDate
             }
         });
+
+        await grantConquista(User.id, "primeira-matricula");
 
         return reply.status(201).send({ message: "Matrícula realizada" });
 

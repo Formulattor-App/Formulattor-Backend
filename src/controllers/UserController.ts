@@ -2,6 +2,7 @@ import { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/db";
 import bcrypt from "bcrypt";
+import { grantConquista } from "./ProfileController";
 
 const DEFAULT_SETTINGS = {
   publicAccount: false,
@@ -113,6 +114,7 @@ export async function GetTopTenUsers(reply: FastifyReply) {
   try {
     const Users = await prisma.usuario.findMany({
       select: {
+        id: true,
         nome: true,
         pontuacao: true,
         email: true,
@@ -152,6 +154,7 @@ export async function GetUserByEmail(request: FastifyRequest<{ Params: { email: 
 type UpdateBody = {
   nome?: unknown;
   datanascimento?: unknown;
+  descricao?: unknown;
   settings?: unknown;
 };
 
@@ -172,10 +175,14 @@ function sanitizeSettings(input: unknown): Record<string, unknown> | undefined {
 export async function UpdateUser(request: FastifyRequest<{ Body: UpdateBody }>) {
   // O usuário só edita o próprio perfil: id vem do JWT, nunca do body.
   const userId = request.user.id;
-  const data: { nome?: string; datanascimento?: Date; settings?: Prisma.InputJsonValue } = {};
+  const data: { nome?: string; datanascimento?: Date; descricao?: string | null; settings?: Prisma.InputJsonValue } = {};
 
   if (typeof request.body.nome === "string" && request.body.nome.trim().length > 0) {
     data.nome = request.body.nome.trim().slice(0, 50);
+  }
+  if (typeof request.body.descricao === "string") {
+    const desc = request.body.descricao.trim().slice(0, 300);
+    data.descricao = desc.length > 0 ? desc : null;
   }
   if (typeof request.body.datanascimento === "string") {
     const d = new Date(request.body.datanascimento);
@@ -262,6 +269,9 @@ export async function FriendlyAddFriend(request: FastifyRequest<{ Body: { user_e
       prisma.usuario.update({ where: { id: User.id }, data: { email_amizades: toJson(userFriends) } }),
       prisma.usuario.update({ where: { id: Friend.id }, data: { email_amizades: toJson(friendFriends) } }),
     ]);
+
+    await grantConquista(User.id, "primeira-amizade");
+    await grantConquista(Friend.id, "primeira-amizade");
 
     return reply.status(200).send({ message: "Amizade adicionada." });
   } catch {
