@@ -86,7 +86,7 @@ const UserRouter = (app: FastifyInstance) => {
     });
 
     app.delete<{ Params: { id: string }}>("/user/delete/:id", {
-        // preHandler: [Authenticated],
+        preHandler: [Authenticated],
         schema: {
             params: {
                 type: 'object',
@@ -97,7 +97,6 @@ const UserRouter = (app: FastifyInstance) => {
             }
         },
         handler: async (request, reply) =>{
-            console.log("CHEGOU NO DELETE");
             await DeleteUser(request, reply);
         }
     });
