@@ -194,10 +194,10 @@ export async function RemoveUserFriendship(request: FastifyRequest< { Body: { us
 
         if(User && Friend){
 
-            const indexOfFriendEmail = User.email_amizades.findIndex(email => email === Friend.email);
+            const indexOfFriendEmail = User.email_amizades.findIndex((email: string) => email === Friend.email);
             User.email_amizades.splice(indexOfFriendEmail, 1);
 
-            const indexOfUserEmail = Friend.email_amizades.findIndex(email => email === User.email);
+            const indexOfUserEmail = Friend.email_amizades.findIndex((email: string) => email === User.email);
             Friend.email_amizades.splice(indexOfUserEmail, 1);
         
             await prisma.usuario.update({
