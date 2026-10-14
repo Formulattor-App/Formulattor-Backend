@@ -8,6 +8,7 @@ import CourseRouter from "./routers/CourseRouter";
 import QuestionRouter from "./routers/QuestionRouter";
 import ClassRouter from "./routers/ClassRouter";
 import FriendRequestRouter from "./routers/FriendRequestRouter";
+import ProfileRouter from "./routers/ProfileRouter";
 import { env, resolveJwtSecret } from "./lib/env";
 
 const app = fastify();
@@ -38,6 +39,7 @@ async function init() {
     await app.register(QuestionRouter);
     await app.register(ClassRouter);
     await app.register(FriendRequestRouter);
+    await app.register(ProfileRouter);
 
     await app.listen({ port: env.port, host: env.host });
     if (env.enableWs) WebSocket(app.server);

@@ -76,6 +76,36 @@ check("enroll duplicado 400", enrollDup.status === 400, JSON.stringify(enrollDup
 const enrollments = await req("GET", `/enrollments/${userIdA}`, { token: tokenA });
 check("enrollments lista", enrollments.status === 200 && Array.isArray(enrollments.data) && enrollments.data.length === 1, JSON.stringify(enrollments));
 
+const vista1 = await req("POST", "/aulas/1/vista", { token: tokenA });
+check("registra vista 200", vista1.status === 200, JSON.stringify(vista1));
+await req("POST", "/aulas/1/vista", { token: tokenA });
+
+const perfilSelf = await req("GET", `/perfil/${userIdA}`, { token: tokenA });
+const nomesConq = (perfilSelf.data?.conquistas ?? []).map((c) => c.nome);
+check(
+  "perfil proprio completo",
+  perfilSelf.status === 200 && perfilSelf.data?.isSelf === true && perfilSelf.data?.private === false &&
+  (perfilSelf.data?.vistas ?? []).length === 1 &&
+  nomesConq.includes("primeira-matricula") && nomesConq.includes("primeira-aula"),
+  JSON.stringify(perfilSelf).slice(0, 400)
+);
+
+await req("PATCH", "/user/update", { token: tokenA, body: { descricao: "Olá, eu sou um teste" } });
+await req("PATCH", "/user/update", { token: tokenA, body: { descricao: "x".repeat(400), admin: true } });
+const perfilDesc = await req("GET", `/perfil/${userIdA}`, { token: tokenA });
+check(
+  "descricao salva e truncada, admin ignorado",
+  (perfilDesc.data?.descricao ?? "").length <= 300 && perfilDesc.data?.admin === undefined,
+  JSON.stringify(perfilDesc).slice(0, 300)
+);
+
+const perfilBadId = await req("GET", "/perfil/abc", { token: tokenA });
+check("perfil id invalido 400", perfilBadId.status === 400, JSON.stringify(perfilBadId));
+const perfil404 = await req("GET", "/perfil/99999", { token: tokenA });
+check("perfil inexistente 404", perfil404.status === 404, JSON.stringify(perfil404));
+const perfilNoAuth = await req("GET", `/perfil/${userIdA}`);
+check("perfil sem token 401", perfilNoAuth.status === 401, JSON.stringify(perfilNoAuth));
+
 const gated = await req("GET", "/aulas/2", { token: tokenA });
 check("aula sem matricula 400", gated.status === 400, JSON.stringify(gated));
 
@@ -101,6 +131,14 @@ const b = await req("POST", "/sign-up", { body: { name: "Smoke B", email: EMAIL_
 const tokenB = b.data?.token;
 check("signup B 201", b.status === 201 && !!tokenB, JSON.stringify(b));
 
+const perfilPrivate = await req("GET", `/perfil/${userIdA}`, { token: tokenB });
+check(
+  "perfil privado limitado para nao-amigo",
+  perfilPrivate.status === 200 && perfilPrivate.data?.private === true &&
+  perfilPrivate.data?.descricao === undefined && perfilPrivate.data?.conquistas === undefined,
+  JSON.stringify(perfilPrivate).slice(0, 300)
+);
+
 const selfReq = await req("POST", "/friends/send_request", { token: tokenA, body: { senderEmail: EMAIL_A, recipientEmail: EMAIL_A } });
 check("pedido para si 400", selfReq.status === 400, JSON.stringify(selfReq));
 
@@ -119,6 +157,15 @@ check("aceite 200", accept.status === 200, JSON.stringify(accept));
 
 const friendsA = await req("GET", `/user/friends/${encodeURIComponent(EMAIL_A)}`, { token: tokenA });
 check("amizade efetivada", friendsA.status === 200 && Array.isArray(friendsA.data) && friendsA.data.includes(EMAIL_B), JSON.stringify(friendsA));
+
+const perfilFriend = await req("GET", `/perfil/${userIdA}`, { token: tokenB });
+const nomesConqB = (perfilFriend.data?.conquistas ?? []).map((c) => c.nome);
+check(
+  "amigo ve perfil completo",
+  perfilFriend.status === 200 && perfilFriend.data?.private === false && perfilFriend.data?.isFriend === true &&
+  (perfilFriend.data?.amigos ?? []).length >= 1 && nomesConqB.includes("primeira-amizade"),
+  JSON.stringify(perfilFriend).slice(0, 400)
+);
 
 const remove = await req("POST", "/friends/remove", { token: tokenA, body: { user_email: EMAIL_A, friend_email: EMAIL_B } });
 check("remover amizade 200", remove.status === 200, JSON.stringify(remove));
