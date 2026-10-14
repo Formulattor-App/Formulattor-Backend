@@ -1,186 +1,160 @@
 import { FastifyReply, FastifyRequest } from "fastify";
+import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/db";
 
-export async function SendNewRequest(request: FastifyRequest< { Body: FriendRequest } >, reply: FastifyReply){
-    
-    try{
-
-        const {senderEmail, recipientEmail} = request.body;
-    
-        const possiblyRepeatedReq = await prisma.pedidoAmizade.findFirst({
-            where:{
-                email_destinatario: recipientEmail,
-                email_remetente: senderEmail
-            }
-        });
-        
-        if(!possiblyRepeatedReq){
-            await prisma.pedidoAmizade.create({
-                data: {
-                    email_remetente: senderEmail,
-                    email_destinatario: recipientEmail,
-                }
-            });
-    
-            return reply.status(201).send("Pedido enviado!");
-        }
-        return reply.status(400).send("Você já enviou um pedido... paciência!"); 
-    }
-    catch(error){
-        console.error(error);
-    }
+function friendList(value: unknown): string[] {
+  return Array.isArray(value) ? (value as unknown[]).filter((v): v is string => typeof v === "string") : [];
 }
 
-export async function GetAllRequestsReceivedByUser(request: FastifyRequest< { Params: { email: string } } >, reply: FastifyReply){
-    try{
-        
-        const { email } = request.params;
-        
-        const receivedRequests = await prisma.pedidoAmizade.findMany({
-            where: {
-                email_destinatario: email
-            }
-        });
-
-        if(receivedRequests.length > 0){
-            return reply.status(200).send(receivedRequests);
-        }
-
-        if(receivedRequests.length === 0){
-            return reply.status(200).send("Ops, parece que você não recebeu pedidos no momento...");
-        }
-    }
-    catch(error){
-        console.error(error);
-    }
-
+function toJson(value: string[]): Prisma.InputJsonValue {
+  return value as unknown as Prisma.InputJsonValue;
 }
 
-export async function GetAllRequestsSentByUser(request: FastifyRequest< { Params: { email: string } } >, reply: FastifyReply){
-    
-    try{
-        const { email } = request.params;
+export async function SendNewRequest(request: FastifyRequest<{ Body: FriendRequest }>, reply: FastifyReply) {
+  try {
+    const { senderEmail, recipientEmail } = request.body;
 
-        const sentRequests = await prisma.pedidoAmizade.findMany({
-            where: {
-                email_remetente: email
-            }
-        });
-
-        if(sentRequests.length > 0){
-            return reply.status(200).send(sentRequests);
-        }
-
-        if(sentRequests.length === 0){
-            return reply.status(200).send("Ops, parece que você não enviou pedidos ainda...");
-        }    
+    if (!senderEmail || !recipientEmail || senderEmail === recipientEmail) {
+      return reply.status(400).send({ message: "Solicitação inválida." });
     }
-    catch(error){
-        console.error(error);
+
+    const sender = await prisma.usuario.findUnique({ where: { email: senderEmail } });
+    const recipient = await prisma.usuario.findUnique({ where: { email: recipientEmail } });
+    if (!sender || !recipient) {
+      return reply.status(404).send({ message: "Usuário não encontrado." });
     }
+    if (friendList(sender.email_amizades).includes(recipientEmail)) {
+      return reply.status(400).send({ message: "Vocês já são amigos." });
+    }
+
+    const existing = await prisma.pedidoAmizade.findFirst({
+      where: {
+        OR: [
+          { email_destinatario: recipientEmail, email_remetente: senderEmail },
+          { email_destinatario: senderEmail, email_remetente: recipientEmail },
+        ],
+      },
+    });
+    if (existing) {
+      return reply.status(400).send({ message: "Já existe um pedido pendente entre vocês." });
+    }
+
+    await prisma.pedidoAmizade.create({
+      data: {
+        email_remetente: senderEmail,
+        email_destinatario: recipientEmail,
+      }
+    });
+
+    return reply.status(201).send({ message: "Pedido enviado!" });
+  } catch {
+    return reply.status(500).send({ message: "Erro interno no servidor." });
+  }
 }
 
-export async function AcceptFriendRequest(request: FastifyRequest< { Params: { id: number } } >, reply: FastifyReply){
+export async function GetAllRequestsReceivedByUser(request: FastifyRequest<{ Params: { email: string } }>, reply: FastifyReply) {
+  try {
+    const { email } = request.params;
 
-    try {
-        const { id } = request.params;
-    
-        const friendReq = await prisma.pedidoAmizade.findUnique({
-            where: {
-                id: Number(id)
-            }
-        });
-    
-        
-        if(friendReq){
-    
-            const email_destinatario = friendReq.email_destinatario;
-            const email_remetente = friendReq.email_remetente;
-        
-            const otherReq = await prisma.pedidoAmizade.findFirst({
-                where: {
-                    email_destinatario: email_remetente,
-                    email_remetente: email_destinatario
-                }
-            });
-    
-            const sender = await prisma.usuario.findUnique({
-                where: {
-                    email: email_remetente
-                }
-            });
-    
-            const recipient = await prisma.usuario.findUnique({
-                where: {
-                    email: email_destinatario
-                }
-            });
-    
-            if(recipient && sender){
-                recipient.email_amizades.push(email_remetente);
-                sender.email_amizades.push(email_destinatario);
-    
-                await prisma.usuario.update({
-                    where: {
-                        id: recipient.id
-                    },
-                    data: {
-                        email_amizades: {
-                            push: email_remetente
-                        }
-                    }
-                });
-    
-                await prisma.usuario.update({
-                    where: {
-                        id: sender.id
-                    },
-                    data: {
-                        email_amizades: {
-                            push: email_destinatario
-                        }
-                    }
-                });
-            }
+    const receivedRequests = await prisma.pedidoAmizade.findMany({
+      where: {
+        email_destinatario: email
+      }
+    });
 
-            await prisma.pedidoAmizade.delete({
-                where: {
-                    id: Number(friendReq.id)
-                }
-            });
-    
-            if(otherReq)
-                await prisma.pedidoAmizade.delete({
-                    where: {
-                        id: Number(otherReq.id)
-                    }
-                });
-    
-            return reply.status(200).send("Nova amizade adicionada!");
-    
-        }
-    }
-    catch (error) {
-        console.error(error);
-    }
-
+    return reply.status(200).send(receivedRequests);
+  } catch {
+    return reply.status(500).send({ message: "Erro interno no servidor." });
+  }
 }
 
-export async function DeleteFriendRequest(request: FastifyRequest< { Params: { id: number } } >, reply: FastifyReply){
+export async function GetAllRequestsSentByUser(request: FastifyRequest<{ Params: { email: string } }>, reply: FastifyReply) {
+  try {
+    const { email } = request.params;
 
-    try{
-        const { id } = request.params;
-    
-        await prisma.pedidoAmizade.delete({
-            where: {
-                id: Number(id)
-            }
-        });
-    
-        return reply.status(204).send("Solicitação de amizade recusada com sucesso");
-    }
-    catch(error){
-        console.error(error);
+    const sentRequests = await prisma.pedidoAmizade.findMany({
+      where: {
+        email_remetente: email
+      }
+    });
+
+    return reply.status(200).send(sentRequests);
+  } catch {
+    return reply.status(500).send({ message: "Erro interno no servidor." });
+  }
+}
+
+export async function AcceptFriendRequest(request: FastifyRequest<{ Params: { id: number } }>, reply: FastifyReply) {
+  try {
+    const { id } = request.params;
+
+    const friendReq = await prisma.pedidoAmizade.findUnique({
+      where: {
+        id: Number(id)
+      }
+    });
+    if (!friendReq) {
+      return reply.status(404).send({ message: "Pedido não encontrado." });
     }
 
+    const email_destinatario = friendReq.email_destinatario;
+    const email_remetente = friendReq.email_remetente;
+    if (!email_destinatario || !email_remetente) {
+      return reply.status(400).send({ message: "Pedido inválido." });
+    }
+
+    const sender = await prisma.usuario.findUnique({ where: { email: email_remetente } });
+    const recipient = await prisma.usuario.findUnique({ where: { email: email_destinatario } });
+    if (!sender || !recipient) {
+      return reply.status(404).send({ message: "Usuário não encontrado." });
+    }
+
+    const otherReq = await prisma.pedidoAmizade.findFirst({
+      where: {
+        email_destinatario: email_remetente,
+        email_remetente: email_destinatario
+      }
+    });
+
+    const recipientFriends = friendList(recipient.email_amizades);
+    const senderFriends = friendList(sender.email_amizades);
+    if (!recipientFriends.includes(email_remetente)) recipientFriends.push(email_remetente);
+    if (!senderFriends.includes(email_destinatario)) senderFriends.push(email_destinatario);
+
+    const ops: Prisma.PrismaPromise<unknown>[] = [
+      prisma.usuario.update({
+        where: { id: recipient.id },
+        data: { email_amizades: toJson(recipientFriends) },
+      }),
+      prisma.usuario.update({
+        where: { id: sender.id },
+        data: { email_amizades: toJson(senderFriends) },
+      }),
+      prisma.pedidoAmizade.delete({ where: { id: Number(friendReq.id) } }),
+    ];
+    if (otherReq) {
+      ops.push(prisma.pedidoAmizade.delete({ where: { id: Number(otherReq.id) } }));
+    }
+    await prisma.$transaction(ops);
+
+    return reply.status(200).send({ message: "Nova amizade adicionada!" });
+  } catch {
+    return reply.status(500).send({ message: "Erro interno no servidor." });
+  }
+}
+
+export async function DeleteFriendRequest(request: FastifyRequest<{ Params: { id: number } }>, reply: FastifyReply) {
+  try {
+    const { id } = request.params;
+
+    await prisma.pedidoAmizade.delete({
+      where: {
+        id: Number(id)
+      }
+    });
+
+    return reply.status(204).send();
+  } catch {
+    return reply.status(500).send({ message: "Erro interno no servidor." });
+  }
 }
