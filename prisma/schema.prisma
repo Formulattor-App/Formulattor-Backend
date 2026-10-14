@@ -3,24 +3,24 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "sqlite"
   url      = env("DATABASE_URL")
 }
 
 model aulas {
-  id         Int        @id @default(autoincrement())
-  nome       String?    @db.VarChar(100)
+  id         Int      @id @default(autoincrement())
+  nome       String?
   materia_id Int
-  contexto   String?    @db.VarChar(500)
+  contexto   String?
   conteudo_1 String?
   conteudo_2 String?
-  materias   materias   @relation(fields: [materia_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  materias   materias   @relation(fields: [materia_id], references: [id], onDelete: Restrict, onUpdate: Cascade)
   questoes   questoes[]
 }
 
 model materias {
   id         Int          @id @default(autoincrement())
-  nome       String       @db.VarChar(50)
+  nome       String
   aulas      aulas[]
   matriculas matriculas[]
   questoes   questoes[]
@@ -30,18 +30,18 @@ model matriculas {
   id             Int      @id @default(autoincrement())
   usuario_id     Int
   materia_id     Int
-  data_matricula DateTime @default(now()) @db.Timestamp(6)
-  materias       materias @relation(fields: [materia_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  usuario        usuario  @relation(fields: [usuario_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  data_matricula DateTime @default(now())
+  materias       materias @relation(fields: [materia_id], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  usuario        usuario  @relation(fields: [usuario_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
 }
 
 model questoes {
   id         Int         @id @default(autoincrement())
   materia_id Int
-  enunciado  String      @db.VarChar(255)
+  enunciado  String
   aula_id    Int
-  aulas      aulas       @relation(fields: [aula_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  materias   materias    @relation(fields: [materia_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  aulas      aulas       @relation(fields: [aula_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  materias   materias    @relation(fields: [materia_id], references: [id], onDelete: Restrict, onUpdate: Cascade)
   respostas  respostas[]
   respperg   respperg[]
 }
@@ -51,37 +51,40 @@ model respostas {
   usuario_id   Int
   questao_id   Int
   respperg_id  Int
-  dataresposta DateTime @default(now()) @db.Timestamp(6)
-  questoes     questoes @relation(fields: [questao_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  respperg     respperg @relation(fields: [respperg_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  usuario      usuario  @relation(fields: [usuario_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  dataresposta DateTime @default(now())
+  questoes     questoes @relation(fields: [questao_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  respperg     respperg @relation(fields: [respperg_id], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  usuario      usuario  @relation(fields: [usuario_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
 }
 
 model respperg {
   id         Int         @id @default(autoincrement())
   questao_id Int
-  resposta   String      @db.VarChar(255)
+  resposta   String
   verdadeira Boolean
   respostas  respostas[]
-  questoes   questoes    @relation(fields: [questao_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  questoes   questoes    @relation(fields: [questao_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
 }
 
 model usuario {
   id             Int          @id @default(autoincrement())
-  nome           String       @db.VarChar(50)
-  email          String       @unique @db.VarChar(50)
-  senha          String       @db.VarChar(255)
-  datanascimento DateTime?    @db.Date
+  nome           String
+  email          String       @unique
+  senha          String
+  datanascimento DateTime?
   pontuacao      Int?         @default(0)
-  settings       Json?        @default("{   \"publicAccount\": false,   \"requestConfig\": \"default\", \"foto\": 1 }") @db.Json
-  email_amizades String[]
+  settings       Json?
+  email_amizades Json
   admin          Boolean      @default(false)
   matriculas     matriculas[]
   respostas      respostas[]
 }
 
 model pedidoAmizade {
-  id                 Int     @id @default(autoincrement())
+  id                 Int    @id @default(autoincrement())
   email_destinatario String?
   email_remetente    String?
+
+  @@unique([email_remetente, email_destinatario])
+  @@index([email_destinatario])
 }

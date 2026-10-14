@@ -5,6 +5,14 @@ export async function JoinCourse(request: FastifyRequest<{ Body: MatriculateType
     try {
         const { subject_id, email } = request.body;
 
+        if (!email) {
+            return reply.status(401).send('Usuário não autenticado');
+        }
+
+        if (![1, 2, 3].includes(subject_id)) {
+            return reply.status(400).send('Matéria inválida');
+        }
+
         const User = await prisma.usuario.findUnique({
             where: {
                 email: email
@@ -13,10 +21,6 @@ export async function JoinCourse(request: FastifyRequest<{ Body: MatriculateType
         
         if(!User) {
             return reply.status(404).send('Usuário não encontrado');
-        }
-        
-        if (!email) {
-            return reply.status(401).send('Usuário não autenticado');
         }
 
         const ExistingResult = await prisma.matriculas.findFirst({
@@ -43,10 +47,9 @@ export async function JoinCourse(request: FastifyRequest<{ Body: MatriculateType
             }
         });
 
-        return reply.status(201).send(JSON.stringify({ message: "Matrícula realizada" }));
+        return reply.status(201).send({ message: "Matrícula realizada" });
 
-    } catch (error) {
-        console.log("Erro: ", error);
+    } catch {
         return reply.status(500).send({
             message: "Erro interno no servidor"
         });
@@ -57,8 +60,6 @@ export async function ListCourses(request: FastifyRequest<{ Params: { user_id: n
     try {
         const { user_id } = request.params;
 
-        console.log(request.params);
-
         const Courses = await prisma.matriculas.findMany({
             where: {
                 usuario_id: Number(user_id)
@@ -66,8 +67,7 @@ export async function ListCourses(request: FastifyRequest<{ Params: { user_id: n
         });
     
         return reply.status(200).send(Courses);
-    } catch (error) {
-        console.log("Erro: ", error);
+    } catch {
         return reply.status(500).send({
             message: "Erro interno no servidor"
         });

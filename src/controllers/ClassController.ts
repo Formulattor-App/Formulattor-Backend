@@ -47,14 +47,12 @@ export async function GetClassById(request: FastifyRequest<{ Params: { id: strin
     
         if (Enrollments.length === 0) {
             return reply.status(400).send({
-                message: "Não existem matrículas.",
-                User
+                message: "Não existem matrículas."
             });
         } 
     
         return reply.status(200).send(Result);
-    } catch (error) {
-        console.error('Erro:', error);
+    } catch {
         return reply.status(500).send({
             message: "Erro interno no servidor"
         });
@@ -71,8 +69,7 @@ export async function GetClasses(reply: FastifyReply) {
             }
         });
         reply.status(200).send(Result);
-    } catch (error) {
-        console.error('Erro:', error);
+    } catch {
         return reply.status(500).send({
             message: "Erro interno no servidor"
         });
@@ -101,8 +98,7 @@ export async function GetClassByUserCourses(request: FastifyRequest, reply: Fast
         });
 
         return reply.status(200).send(Result);
-    } catch (error) {
-        console.error('Erro:', error);
+    } catch {
         return reply.status(500).send({
             message: "Erro interno no servidor"
         });
@@ -127,8 +123,7 @@ export async function GetClassBySubject(request: FastifyRequest<{ Params: { mate
         });
         
         reply.status(200).send(Result);
-    } catch (error) {
-        console.error('Erro:', error);
+    } catch {
         return reply.status(500).send({
             message: "Erro interno no servidor"
         });

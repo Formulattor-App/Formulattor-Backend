@@ -13,8 +13,6 @@ function Shuffle<T>(array: T[]): T[] {
 export async function GetQuestions(request: FastifyRequest<{ Params: { aula_id: number } }>, reply: FastifyReply) {
     try {
         const { aula_id } = request.params;
-        
-        console.log(aula_id);
 
         const Question = await prisma.questoes.findFirst({
             select: {
@@ -23,10 +21,11 @@ export async function GetQuestions(request: FastifyRequest<{ Params: { aula_id: 
             },
             where: {
                 aula_id: Number(aula_id)
+            },
+            orderBy: {
+                id: 'asc'
             }
         });
-
-        console.log(Question);
 
         if (!Question) {
             return reply.status(400).send({ 
@@ -46,6 +45,9 @@ export async function GetQuestions(request: FastifyRequest<{ Params: { aula_id: 
             }
         });
 
+        // DÉBITO CONHECIDO: `verdadeira` é exposto ao client por compatibilidade
+        // com o frontend atual. A correção exige endpoint de correção
+        // server-side (fora do escopo desta onda).
         const RandomOrderResponses = Shuffle(Responses);
 
         const Data = {
@@ -55,8 +57,7 @@ export async function GetQuestions(request: FastifyRequest<{ Params: { aula_id: 
 
         return reply.status(200).send(Data);
 
-    } catch (error) {
-        console.log(error);
+    } catch {
         return reply.status(500).send({
             message: "Erro interno no servidor"
         });

@@ -30,8 +30,9 @@ const FriendRequestRouter = async (app: FastifyInstance) => {
     });
 
     app.delete<{Params: { id: number}}>("/friends/requests/delete/:id",
+        { preHandler: [ Authenticated ] },
         async (request, reply) => {
-            DeleteFriendRequest(request, reply);
+            await DeleteFriendRequest(request, reply);
     });
 
 }

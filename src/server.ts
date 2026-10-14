@@ -6,51 +6,46 @@ import fastifyCookie from "@fastify/cookie";
 import fastifyJwt from "@fastify/jwt";
 import CourseRouter from "./routers/CourseRouter";
 import QuestionRouter from "./routers/QuestionRouter";
-import dotenv from "dotenv";
 import ClassRouter from "./routers/ClassRouter";
 import FriendRequestRouter from "./routers/FriendRequestRouter";
-
-dotenv.config()
+import { env, resolveJwtSecret } from "./lib/env";
 
 const app = fastify();
-const HOST = "0.0.0.0";
-const PORT = 5000;
 
 async function init() {
-    try {
-        app.register(fastifyCors, {
-            origin: "*",
-            methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-            credentials: true
-        });
-    
-        app.register(fastifyCookie, {
-            secret: process.env.SECRET_COOKIE_JWT,
-            parseOptions: {
-                secure: false,
-                httpOnly: true,
-                sameSite: "none",
-            }
-        });
-    
-        app.register(fastifyJwt, {
-            secret: process.env.SECRET_COOKIE_JWT || "QualquerCoisaAleatóriaSóPraEssaPorcariaPararDeEncherOSaco#EuOdeioVocê"
-        });
-        
-        app.register(UserRouter);
-        app.register(CourseRouter);
-        app.register(QuestionRouter);
-        app.register(ClassRouter);
-        app.register(FriendRequestRouter);
-        
-        app.listen({ port: PORT, host: HOST }, (err) => {
-            if (err) throw console.error("Deu ruim: ", err);
-            WebSocket(app.server);
-            console.log(`http://${HOST}:${PORT}/`);
-        })
-    } catch (error) {
-        console.error("Deu ruim no catch: ", error);
-    }
+  try {
+    const jwtSecret = resolveJwtSecret();
+
+    await app.register(fastifyCors, {
+      origin: env.corsOrigins,
+      methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+      credentials: true,
+    });
+
+    await app.register(fastifyCookie, {
+      secret: jwtSecret,
+      parseOptions: {
+        secure: false,
+        httpOnly: true,
+        sameSite: "lax",
+      },
+    });
+
+    await app.register(fastifyJwt, { secret: jwtSecret });
+
+    await app.register(UserRouter);
+    await app.register(CourseRouter);
+    await app.register(QuestionRouter);
+    await app.register(ClassRouter);
+    await app.register(FriendRequestRouter);
+
+    await app.listen({ port: env.port, host: env.host });
+    if (env.enableWs) WebSocket(app.server);
+    console.log(`Formulattor API ouvindo em http://${env.host}:${env.port}/`);
+  } catch (error) {
+    console.error("Falha ao iniciar o servidor:", error);
+    process.exit(1);
+  }
 }
 
 init();

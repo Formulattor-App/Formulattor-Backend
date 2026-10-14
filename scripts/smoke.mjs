@@ -1,0 +1,143 @@
+// Smoke test do backend local. Sobe o servidor antes (`npm run dev`)
+// e rode: npm run smoke
+// Usa e-mails únicos por execução e limpa os usuários de teste no fim.
+
+const BASE = process.env.SMOKE_BASE_URL ?? "http://127.0.0.1:5000";
+const stamp = Date.now();
+const EMAIL_A = `smoke-a-${stamp}@exemplo.com`;
+const EMAIL_B = `smoke-b-${stamp}@exemplo.com`;
+const PASS = "Senha123!";
+
+let failures = 0;
+
+function check(name, cond, extra = "") {
+  if (cond) {
+    console.log(`PASS ${name}`);
+  } else {
+    failures += 1;
+    console.error(`FAIL ${name} ${extra}`);
+  }
+}
+
+async function req(method, path, { token, body } = {}) {
+  const headers = { ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  let data = null;
+  const text = await res.text();
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = text;
+  }
+  return { status: res.status, data };
+}
+
+const a = await req("POST", "/sign-up", { body: { name: "Smoke A", email: EMAIL_A, password: PASS } });
+check("signup A 201", a.status === 201 && !!a.data?.token, JSON.stringify(a));
+const tokenA = a.data?.token;
+
+const dup = await req("POST", "/sign-up", { body: { name: "Smoke A", email: EMAIL_A, password: PASS } });
+check("signup duplicado 400", dup.status === 400, JSON.stringify(dup));
+
+const badLogin = await req("POST", "/auth", { body: { email: EMAIL_A, password: "errada" } });
+check("login errado 400", badLogin.status === 400, JSON.stringify(badLogin));
+
+const login = await req("POST", "/auth", { body: { email: EMAIL_A, password: PASS } });
+check("login certo 200", login.status === 200 && !!login.data?.token, JSON.stringify(login));
+
+const noAuth = await req("GET", "/users");
+check("users sem token 401", noAuth.status === 401, JSON.stringify(noAuth));
+
+const users = await req("GET", "/users", { token: tokenA });
+check(
+  "users com token 200 sem senha",
+  users.status === 200 && Array.isArray(users.data) && !JSON.stringify(users.data).includes("senha"),
+  JSON.stringify(users).slice(0, 300)
+);
+
+const me = await req("GET", `/user/${encodeURIComponent(EMAIL_A)}`);
+check("get user publico sem senha", me.status === 200 && me.data?.senha === undefined, JSON.stringify(me).slice(0, 300));
+const userIdA = me.data?.id;
+
+const enrollBad = await req("POST", "/enroll", { token: tokenA, body: { subject_id: 99, email: EMAIL_A } });
+check("enroll materia invalida 400", enrollBad.status === 400, JSON.stringify(enrollBad));
+
+const enroll = await req("POST", "/enroll", { token: tokenA, body: { subject_id: 1, email: EMAIL_A } });
+check("enroll fisica 201", enroll.status === 201, JSON.stringify(enroll));
+
+const enrollDup = await req("POST", "/enroll", { token: tokenA, body: { subject_id: 1, email: EMAIL_A } });
+check("enroll duplicado 400", enrollDup.status === 400, JSON.stringify(enrollDup));
+
+const enrollments = await req("GET", `/enrollments/${userIdA}`, { token: tokenA });
+check("enrollments lista", enrollments.status === 200 && Array.isArray(enrollments.data) && enrollments.data.length === 1, JSON.stringify(enrollments));
+
+const gated = await req("GET", "/aulas/2", { token: tokenA });
+check("aula sem matricula 400", gated.status === 400, JSON.stringify(gated));
+
+const aula = await req("GET", "/aulas/1", { token: tokenA });
+check("aula com matricula 200", aula.status === 200 && aula.data?.id === 1, JSON.stringify(aula).slice(0, 300));
+
+const perg = await req("GET", "/aulas/1/perguntas", { token: tokenA });
+check(
+  "pergunta com Q e A",
+  perg.status === 200 && !!perg.data?.Q?.enunciado && Array.isArray(perg.data?.A) && perg.data.A.length === 4,
+  JSON.stringify(perg).slice(0, 300)
+);
+
+await req("PATCH", "/user/update", { token: tokenA, body: { nome: "Smoke A Editado", admin: true, pontuacao: 9999 } });
+const afterPatch = await req("GET", `/user/${encodeURIComponent(EMAIL_A)}`);
+check(
+  "whitelist ignora admin/pontuacao",
+  afterPatch.data?.nome === "Smoke A Editado" && afterPatch.data?.admin === false && (afterPatch.data?.pontuacao ?? 0) === 0,
+  JSON.stringify(afterPatch).slice(0, 300)
+);
+
+const b = await req("POST", "/sign-up", { body: { name: "Smoke B", email: EMAIL_B, password: PASS } });
+const tokenB = b.data?.token;
+check("signup B 201", b.status === 201 && !!tokenB, JSON.stringify(b));
+
+const selfReq = await req("POST", "/friends/send_request", { token: tokenA, body: { senderEmail: EMAIL_A, recipientEmail: EMAIL_A } });
+check("pedido para si 400", selfReq.status === 400, JSON.stringify(selfReq));
+
+const sent = await req("POST", "/friends/send_request", { token: tokenA, body: { senderEmail: EMAIL_A, recipientEmail: EMAIL_B } });
+check("pedido enviado 201", sent.status === 201, JSON.stringify(sent));
+
+const sentDup = await req("POST", "/friends/send_request", { token: tokenA, body: { senderEmail: EMAIL_A, recipientEmail: EMAIL_B } });
+check("pedido duplicado 400", sentDup.status === 400, JSON.stringify(sentDup));
+
+const received = await req("GET", `/friends/received_requests/${encodeURIComponent(EMAIL_B)}`, { token: tokenB });
+check("recebidos array", received.status === 200 && Array.isArray(received.data) && received.data.length === 1, JSON.stringify(received));
+const reqId = received.data?.[0]?.id;
+
+const accept = await req("POST", `/friends/accept/${reqId}`, { token: tokenB });
+check("aceite 200", accept.status === 200, JSON.stringify(accept));
+
+const friendsA = await req("GET", `/user/friends/${encodeURIComponent(EMAIL_A)}`, { token: tokenA });
+check("amizade efetivada", friendsA.status === 200 && Array.isArray(friendsA.data) && friendsA.data.includes(EMAIL_B), JSON.stringify(friendsA));
+
+const remove = await req("POST", "/friends/remove", { token: tokenA, body: { user_email: EMAIL_A, friend_email: EMAIL_B } });
+check("remover amizade 200", remove.status === 200, JSON.stringify(remove));
+
+const meB = await req("GET", `/user/${encodeURIComponent(EMAIL_B)}`);
+const delOther = await req("DELETE", `/user/delete/${meB.data?.id}`, { token: tokenA });
+check("deletar outro sem admin 403", delOther.status === 403, JSON.stringify(delOther));
+
+const delB = await req("DELETE", `/user/delete/${meB.data?.id}`, { token: tokenB });
+check("deletar proprio 200", delB.status === 200, JSON.stringify(delB));
+
+const loginB = await req("POST", "/auth", { body: { email: EMAIL_B, password: PASS } });
+check("login apos delete 400", loginB.status === 400, JSON.stringify(loginB));
+
+const delA = await req("DELETE", `/user/delete/${userIdA}`, { token: tokenA });
+check("limpeza A 200", delA.status === 200, JSON.stringify(delA));
+
+if (failures > 0) {
+  console.error(`${failures} falha(s) no smoke.`);
+  process.exit(1);
+}
+console.log("Smoke OK: todas as etapas passaram.");
