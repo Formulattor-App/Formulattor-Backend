@@ -82,6 +82,8 @@ model usuario {
   respostas      respostas[]
   conquistas     conquista_usuario[]
   vistas         aula_vista[]
+  participacoes  participante[]
+  mensagens      mensagem[]
 }
 
 model conquista {
@@ -119,4 +121,39 @@ model pedidoAmizade {
 
   @@unique([email_remetente, email_destinatario])
   @@index([email_destinatario])
+}
+
+model conversa {
+  id             Int            @id @default(autoincrement())
+  nome           String?
+  tipo           String         @default("direta")
+  publica        Boolean        @default(false)
+  codigo_convite String?        @unique
+  criador_id     Int?
+  data           DateTime       @default(now())
+  participantes  participante[]
+  mensagens      mensagem[]
+}
+
+model participante {
+  conversa_id Int
+  usuario_id  Int
+  data        DateTime @default(now())
+  conversa    conversa @relation(fields: [conversa_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  usuario     usuario  @relation(fields: [usuario_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([conversa_id, usuario_id])
+  @@index([usuario_id])
+}
+
+model mensagem {
+  id          Int      @id @default(autoincrement())
+  conversa_id Int
+  autor_id    Int
+  texto       String
+  data        DateTime @default(now())
+  conversa    conversa @relation(fields: [conversa_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  autor       usuario  @relation(fields: [autor_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([conversa_id, id])
 }
