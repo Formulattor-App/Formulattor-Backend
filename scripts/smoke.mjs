@@ -235,6 +235,21 @@ check("entrar com codigo 200", joinPriv.status === 200, JSON.stringify(joinPriv)
 const joinPrivNoCode = await req("POST", "/chat/grupos/entrar", { token: tokenC, body: { conversa_id: grupoPriv.data?.conversa_id } });
 check("privado sem codigo 403", joinPrivNoCode.status === 403, JSON.stringify(joinPrivNoCode));
 
+const leavePub = await req("DELETE", `/chat/${grupoPub.data?.conversa_id}/sair`, { token: tokenB });
+check("sair do grupo 200", leavePub.status === 200, JSON.stringify(leavePub));
+
+const histAfterLeave = await req("GET", `/chat/${grupoPub.data?.conversa_id}/mensagens`, { token: tokenB });
+check("historico apos sair 403", histAfterLeave.status === 403, JSON.stringify(histAfterLeave));
+
+const solo = await req("POST", "/chat/grupos", { token: tokenC, body: { nome: "Solo", publica: false } });
+const leaveSolo = await req("DELETE", `/chat/${solo.data?.conversa_id}/sair`, { token: tokenC });
+const listaC = await req("GET", "/chat/conversas", { token: tokenC });
+check(
+  "ultimo a sair apaga a conversa",
+  leaveSolo.status === 200 && Array.isArray(listaC.data) && !listaC.data.some((c) => c.id === solo.data?.conversa_id),
+  JSON.stringify(listaC).slice(0, 300)
+);
+
 const wsOk = await new Promise((resolve) => {
   const timer = setTimeout(() => resolve(false), 8000);
   try {

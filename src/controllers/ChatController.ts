@@ -327,3 +327,31 @@ export async function SendRest(
     return reply.status(500).send({ message: "Erro interno no servidor." });
   }
 }
+
+export async function LeaveConversation(
+  request: FastifyRequest<{ Params: { id: string } }>,
+  reply: FastifyReply
+) {
+  try {
+    const conversaId = Number(request.params.id);
+    if (!Number.isInteger(conversaId)) {
+      return reply.status(400).send({ message: "Conversa inválida." });
+    }
+    if (!(await isParticipant(conversaId, request.user.id))) {
+      return reply.status(403).send({ message: "Operação não permitida." });
+    }
+
+    await prisma.participante.delete({
+      where: { conversa_id_usuario_id: { conversa_id: conversaId, usuario_id: request.user.id } },
+    });
+
+    const restantes = await prisma.participante.count({ where: { conversa_id: conversaId } });
+    if (restantes === 0) {
+      await prisma.conversa.delete({ where: { id: conversaId } });
+    }
+
+    return reply.status(200).send({ saiu: true });
+  } catch {
+    return reply.status(500).send({ message: "Erro interno no servidor." });
+  }
+}

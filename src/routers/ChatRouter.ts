@@ -6,6 +6,7 @@ import {
   GetConversas,
   GetHistory,
   JoinGroup,
+  LeaveConversation,
   PublicGroups,
   SendRest,
 } from "../controllers/ChatController";
@@ -61,6 +62,12 @@ const ChatRouter = async (app: FastifyInstance) => {
     preHandler: [Authenticated],
   }, async (request, reply) => {
     await SendRest(request, reply);
+  });
+
+  app.delete<{ Params: { id: string } }>("/chat/:id/sair", {
+    preHandler: [Authenticated],
+  }, async (request, reply) => {
+    await LeaveConversation(request, reply);
   });
 };
 
