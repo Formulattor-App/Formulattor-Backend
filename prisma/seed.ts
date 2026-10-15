@@ -1,4 +1,5 @@
 import { PrismaClient } from "@prisma/client";
+import bcrypt from "bcrypt";
 
 const prisma = new PrismaClient();
 
@@ -100,6 +101,23 @@ async function main() {
       update: { descricao: c.descricao, icone: c.icone },
       create: c,
     });
+  }
+
+  const adminEmail = "admin@admin";
+  const adminExiste = await prisma.usuario.findUnique({ where: { email: adminEmail } });
+  if (!adminExiste) {
+    await prisma.usuario.create({
+      data: {
+        nome: "Admin",
+        email: adminEmail,
+        senha: await bcrypt.hash("AdminDoFormulattorReceba", 10),
+        admin: true,
+        settings: { publicAccount: false, requestConfig: "default", foto: 1 },
+        email_amizades: [],
+      },
+    });
+  } else if (!adminExiste.admin) {
+    await prisma.usuario.update({ where: { email: adminEmail }, data: { admin: true } });
   }
   console.log("Seed de exemplo aplicado.");
 }
