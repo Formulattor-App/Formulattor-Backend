@@ -167,6 +167,117 @@ check(
   JSON.stringify(perfilFriend).slice(0, 400)
 );
 
+const c = await req("POST", "/sign-up", { body: { name: "Smoke C", email: `smoke-c-${stamp}@exemplo.com`, password: PASS } });
+const tokenC = c.data?.token;
+const EMAIL_C = `smoke-c-${stamp}@exemplo.com`;
+check("signup C 201", c.status === 201 && !!tokenC, JSON.stringify(c));
+
+const directPrivate = await req("POST", "/chat/direta", { token: tokenA, body: { usuario_id: 999999 } });
+check("direta usuario inexistente 404", directPrivate.status === 404, JSON.stringify(directPrivate));
+
+const meC = await req("GET", `/user/${encodeURIComponent(EMAIL_C)}`);
+const directBlocked = await req("POST", "/chat/direta", { token: tokenA, body: { usuario_id: meC.data?.id } });
+check("direta com privado nao-amigo 403", directBlocked.status === 403, JSON.stringify(directBlocked));
+
+const direct = await req("POST", "/chat/direta", { token: tokenA, body: { usuario_id: (await req("GET", `/user/${encodeURIComponent(EMAIL_B)}`)).data?.id } });
+check("direta com amigo 201/200", (direct.status === 201 || direct.status === 200) && !!direct.data?.conversa_id, JSON.stringify(direct));
+const conversaId = direct.data?.conversa_id;
+
+const msg1 = await req("POST", `/chat/${conversaId}/mensagens`, { token: tokenA, body: { texto: "Olá, teste secreto" } });
+check("envio REST 201", msg1.status === 201 && msg1.data?.id, JSON.stringify(msg1));
+
+const hist = await req("GET", `/chat/${conversaId}/mensagens`, { token: tokenB });
+check(
+  "historico descriptografado",
+  hist.status === 200 && Array.isArray(hist.data) && hist.data.length === 1 && hist.data[0]?.texto === "Olá, teste secreto",
+  JSON.stringify(hist).slice(0, 300)
+);
+
+const histBlocked = await req("GET", `/chat/${conversaId}/mensagens`, { token: tokenC });
+check("historico fora da conversa 403", histBlocked.status === 403, JSON.stringify(histBlocked));
+
+const { PrismaClient } = await import("@prisma/client");
+const prisma = new PrismaClient();
+const bruta = await prisma.mensagem.findFirst({ where: { conversa_id: conversaId }, select: { texto: true } });
+check(
+  "mensagem cifrada em repouso",
+  !!bruta && bruta.texto.startsWith("v1:") && !bruta.texto.includes("teste secreto"),
+  (bruta?.texto ?? "").slice(0, 60)
+);
+await prisma.$disconnect();
+
+const grupoPub = await req("POST", "/chat/grupos", { token: tokenA, body: { nome: "Grupo Smoke", publica: true } });
+check("grupo publico 201", grupoPub.status === 201 && !!grupoPub.data?.conversa_id, JSON.stringify(grupoPub));
+
+const dir = await req("GET", "/chat/grupos/publicos", { token: tokenB });
+check(
+  "diretorio lista o grupo",
+  dir.status === 200 && Array.isArray(dir.data) && dir.data.some((g) => g.id === grupoPub.data?.conversa_id),
+  JSON.stringify(dir).slice(0, 300)
+);
+
+const joinPub = await req("POST", "/chat/grupos/entrar", { token: tokenB, body: { conversa_id: grupoPub.data?.conversa_id } });
+check("entrar em grupo publico 200", joinPub.status === 200, JSON.stringify(joinPub));
+
+const grupoPriv = await req("POST", "/chat/grupos", { token: tokenA, body: { nome: "Grupo Secreto", publica: false } });
+check(
+  "grupo privado com codigo",
+  grupoPriv.status === 201 && !!grupoPriv.data?.codigo_convite,
+  JSON.stringify(grupoPriv)
+);
+
+const joinWrong = await req("POST", "/chat/grupos/entrar", { token: tokenB, body: { codigo: "ERRADO00" } });
+check("codigo errado 404", joinWrong.status === 404, JSON.stringify(joinWrong));
+
+const joinPriv = await req("POST", "/chat/grupos/entrar", { token: tokenB, body: { codigo: grupoPriv.data?.codigo_convite } });
+check("entrar com codigo 200", joinPriv.status === 200, JSON.stringify(joinPriv));
+
+const joinPrivNoCode = await req("POST", "/chat/grupos/entrar", { token: tokenC, body: { conversa_id: grupoPriv.data?.conversa_id } });
+check("privado sem codigo 403", joinPrivNoCode.status === 403, JSON.stringify(joinPrivNoCode));
+
+const leavePub = await req("DELETE", `/chat/${grupoPub.data?.conversa_id}/sair`, { token: tokenB });
+check("sair do grupo 200", leavePub.status === 200, JSON.stringify(leavePub));
+
+const histAfterLeave = await req("GET", `/chat/${grupoPub.data?.conversa_id}/mensagens`, { token: tokenB });
+check("historico apos sair 403", histAfterLeave.status === 403, JSON.stringify(histAfterLeave));
+
+const solo = await req("POST", "/chat/grupos", { token: tokenC, body: { nome: "Solo", publica: false } });
+const leaveSolo = await req("DELETE", `/chat/${solo.data?.conversa_id}/sair`, { token: tokenC });
+const listaC = await req("GET", "/chat/conversas", { token: tokenC });
+check(
+  "ultimo a sair apaga a conversa",
+  leaveSolo.status === 200 && Array.isArray(listaC.data) && !listaC.data.some((c) => c.id === solo.data?.conversa_id),
+  JSON.stringify(listaC).slice(0, 300)
+);
+
+const wsOk = await new Promise((resolve) => {
+  const timer = setTimeout(() => resolve(false), 8000);
+  try {
+    const ws = new WebSocket(BASE.replace("http", "ws"));
+    let fase = "auth";
+    ws.onopen = () => ws.send(JSON.stringify({ tipo: "auth", token: tokenA }));
+    ws.onmessage = (ev) => {
+      const m = JSON.parse(ev.data.toString());
+      if (fase === "auth" && m.tipo === "pronto") {
+        fase = "entrar";
+        ws.send(JSON.stringify({ tipo: "entrar", conversaId }));
+      } else if (fase === "entrar" && m.tipo === "entrou") {
+        fase = "msg";
+        ws.send(JSON.stringify({ tipo: "mensagem", conversaId, texto: "ping ws", eco: "e1" }));
+      } else if (fase === "msg" && m.tipo === "mensagem" && m.mensagem?.texto === "ping ws" && m.eco === "e1") {
+        clearTimeout(timer);
+        ws.close();
+        resolve(true);
+      }
+    };
+    ws.onerror = () => { clearTimeout(timer); resolve(false); };
+  } catch {
+    clearTimeout(timer);
+    resolve(false);
+  }
+});
+check("tempo real via websocket", wsOk === true);
+
 const remove = await req("POST", "/friends/remove", { token: tokenA, body: { user_email: EMAIL_A, friend_email: EMAIL_B } });
 check("remover amizade 200", remove.status === 200, JSON.stringify(remove));
 
@@ -182,6 +293,9 @@ check("login apos delete 400", loginB.status === 400, JSON.stringify(loginB));
 
 const delA = await req("DELETE", `/user/delete/${userIdA}`, { token: tokenA });
 check("limpeza A 200", delA.status === 200, JSON.stringify(delA));
+
+const delC = await req("DELETE", `/user/delete/${meC.data?.id}`, { token: tokenC });
+check("limpeza C 200", delC.status === 200, JSON.stringify(delC));
 
 if (failures > 0) {
   console.error(`${failures} falha(s) no smoke.`);

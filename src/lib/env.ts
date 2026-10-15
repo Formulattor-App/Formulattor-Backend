@@ -18,6 +18,7 @@ export const env = {
   host: process.env.HOST ?? "127.0.0.1",
   corsOrigins: list(process.env.CORS_ORIGIN, "http://localhost:3000"),
   enableWs: (process.env.ENABLE_WS ?? "false").toLowerCase() === "true",
+  chatKeyConfigured: (process.env.CHAT_KEY ?? "").trim().length > 0,
 };
 
 export function resolveJwtSecret(): string {
