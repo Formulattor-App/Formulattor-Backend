@@ -158,7 +158,7 @@ type UpdateBody = {
   settings?: unknown;
 };
 
-function sanitizeSettings(input: unknown): Record<string, unknown> | undefined {
+function sanitizeSettings(input: unknown, isAdmin: boolean): Record<string, unknown> | undefined {
   if (typeof input !== "object" || input === null) return undefined;
   const s = input as Record<string, unknown>;
   const out: Record<string, unknown> = {};
@@ -168,6 +168,17 @@ function sanitizeSettings(input: unknown): Record<string, unknown> | undefined {
   }
   if (typeof s.foto === "number" && Number.isInteger(s.foto) && s.foto >= 1 && s.foto <= 8) {
     out.foto = s.foto;
+  }
+  // Foto personalizada por URL: só admin.
+  if (isAdmin && typeof s.custom === "object" && s.custom !== null) {
+    const c = s.custom as Record<string, unknown>;
+    const enabled = c.enabled === true;
+    const url = typeof c.url === "string" ? c.url.trim().slice(0, 500) : "";
+    if (enabled && /^https:\/\/.+\..+/.test(url)) {
+      out.custom = { enabled: true, url };
+    } else {
+      out.custom = { enabled: false, url: "" };
+    }
   }
   return out;
 }
@@ -188,10 +199,11 @@ export async function UpdateUser(request: FastifyRequest<{ Body: UpdateBody }>) 
     const d = new Date(request.body.datanascimento);
     if (!Number.isNaN(d.getTime())) data.datanascimento = d;
   }
-  const settings = sanitizeSettings(request.body.settings);
+  const requester = await prisma.usuario.findUnique({ where: { id: userId }, select: { admin: true, settings: true } });
+  const settings = sanitizeSettings(request.body.settings, requester?.admin === true);
   if (settings) {
-    const current = await prisma.usuario.findUnique({ where: { id: userId }, select: { settings: true } });
-    const merged = { ...(typeof current?.settings === "object" && current.settings !== null ? current.settings as Record<string, unknown> : {}), ...settings };
+    const current = (requester?.settings ?? {}) as Record<string, unknown>;
+    const merged = { ...(typeof current === "object" && current !== null ? current : {}), ...settings };
     data.settings = merged as unknown as Prisma.InputJsonValue;
   }
 
