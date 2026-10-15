@@ -127,6 +127,26 @@ check(
   JSON.stringify(afterPatch).slice(0, 300)
 );
 
+const loginAdmin = await req("POST", "/auth", { body: { email: "admin@admin", password: "AdminDoFormulattorReceba" } });
+const tokenAdmin = loginAdmin.data?.token;
+check("login admin do seed 200", loginAdmin.status === 200 && !!tokenAdmin, JSON.stringify(loginAdmin).slice(0, 120));
+
+await req("PATCH", "/user/update", { token: tokenAdmin, body: { settings: { custom: { enabled: true, url: "https://exemplo.com/foto.png" } } } });
+const adminMe = await req("GET", "/user/admin@admin");
+check(
+  "admin persiste foto personalizada",
+  adminMe.data?.settings?.custom?.enabled === true && adminMe.data?.settings?.custom?.url === "https://exemplo.com/foto.png",
+  JSON.stringify(adminMe.data?.settings).slice(0, 200)
+);
+
+await req("PATCH", "/user/update", { token: tokenA, body: { settings: { custom: { enabled: true, url: "https://exemplo.com/x.png" } } } });
+const aMe2 = await req("GET", `/user/${encodeURIComponent(EMAIL_A)}`);
+check("comum nao persiste custom", aMe2.data?.settings?.custom === undefined, JSON.stringify(aMe2.data?.settings).slice(0, 200));
+
+await req("PATCH", "/user/update", { token: tokenAdmin, body: { settings: { custom: { enabled: true, url: "http://inseguro/x.png" } } } });
+const adminMe2 = await req("GET", "/user/admin@admin");
+check("url sem https desabilita", adminMe2.data?.settings?.custom?.enabled === false, JSON.stringify(adminMe2.data?.settings).slice(0, 200));
+
 const b = await req("POST", "/sign-up", { body: { name: "Smoke B", email: EMAIL_B, password: PASS } });
 const tokenB = b.data?.token;
 check("signup B 201", b.status === 201 && !!tokenB, JSON.stringify(b));
