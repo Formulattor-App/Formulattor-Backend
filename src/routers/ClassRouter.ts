@@ -6,7 +6,7 @@ const ClassRouter = async (app: FastifyInstance) => {
     app.get("/aulas", {
         preHandler: [ Authenticated ]
     }, async (request, reply) => {
-        await GetClasses(reply);
+        await GetClasses(request, reply);
     });
 
     app.get<{ Params: { id: string }}>("/aulas/:id", {

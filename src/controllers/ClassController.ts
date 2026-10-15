@@ -2,12 +2,39 @@ import { FastifyReply, FastifyRequest } from "fastify";
 import { prisma } from "../lib/db";
 import { ExtractSubject } from "../utils";
 
+type AulaResumo = {
+  id: number;
+  nome: string | null;
+  materia_id: number;
+  resumo: string | null;
+};
+
+async function comVistos(usuarioId: number, aulas: AulaResumo[]) {
+  if (aulas.length === 0) return aulas.map((a) => ({ ...a, vista: false }));
+  const vistas = await prisma.aula_vista.findMany({
+    where: { usuario_id: usuarioId, aula_id: { in: aulas.map((a) => a.id) } },
+    select: { aula_id: true },
+  });
+  const set = new Set(vistas.map((v) => v.aula_id));
+  return aulas.map((a) => ({ ...a, vista: set.has(a.id) }));
+}
+
 export async function GetClassById(request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
     try {
         const { id } = request.params;
         const UserJwt = request.user;
     
         const Result = await prisma.aulas.findUnique({
+            select: {
+                id: true,
+                nome: true,
+                materia_id: true,
+                contexto: true,
+                conteudo_1: true,
+                conteudo_2: true,
+                resumo: true,
+                markdown: true,
+            },
             where: {
                 id: Number(id)
             }
@@ -59,16 +86,18 @@ export async function GetClassById(request: FastifyRequest<{ Params: { id: strin
     }
 }
 
-export async function GetClasses(reply: FastifyReply) {
+export async function GetClasses(request: FastifyRequest, reply: FastifyReply) {
      try {
         const Result = await prisma.aulas.findMany({
             select: {
                 id: true,
                 nome: true,
-                contexto: true
-            }
+                materia_id: true,
+                resumo: true,
+            },
+            orderBy: [{ materia_id: "asc" }, { nome: "asc" }],
         });
-        reply.status(200).send(Result);
+        reply.status(200).send(await comVistos(request.user.id, Result));
     } catch {
         return reply.status(500).send({
             message: "Erro interno no servidor"
@@ -93,11 +122,13 @@ export async function GetClassByUserCourses(request: FastifyRequest, reply: Fast
             select: {
                 id: true,
                 nome: true,
-                contexto: true
-            }
+                materia_id: true,
+                resumo: true,
+            },
+            orderBy: [{ materia_id: "asc" }, { nome: "asc" }],
         });
 
-        return reply.status(200).send(Result);
+        return reply.status(200).send(await comVistos(UserId, Result));
     } catch {
         return reply.status(500).send({
             message: "Erro interno no servidor"
@@ -113,16 +144,18 @@ export async function GetClassBySubject(request: FastifyRequest<{ Params: { mate
 
         const Result = await prisma.aulas.findMany({
             select: {
-                id: true, 
+                id: true,
                 nome: true,
-                contexto: true
+                materia_id: true,
+                resumo: true,
             },
             where: {
                 materia_id: SubjectResult
-            }
+            },
+            orderBy: { nome: "asc" },
         });
         
-        reply.status(200).send(Result);
+        reply.status(200).send(await comVistos(request.user.id, Result));
     } catch {
         return reply.status(500).send({
             message: "Erro interno no servidor"

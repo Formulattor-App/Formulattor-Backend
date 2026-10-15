@@ -76,9 +76,20 @@ check("enroll duplicado 400", enrollDup.status === 400, JSON.stringify(enrollDup
 const enrollments = await req("GET", `/enrollments/${userIdA}`, { token: tokenA });
 check("enrollments lista", enrollments.status === 200 && Array.isArray(enrollments.data) && enrollments.data.length === 1, JSON.stringify(enrollments));
 
-const vista1 = await req("POST", "/aulas/1/vista", { token: tokenA });
+const listaAulas = await req("GET", "/aulas", { token: tokenA });
+const todasAulas = Array.isArray(listaAulas.data) ? listaAulas.data : [];
+const aulaFis = todasAulas.find((a) => a.materia_id === 1);
+const aulaQui = todasAulas.find((a) => a.materia_id === 2);
+check(
+  "43 aulas reais com resumo",
+  listaAulas.status === 200 && todasAulas.length === 43 &&
+  todasAulas.every((a) => typeof a.nome === "string" && typeof a.resumo === "string" && typeof a.vista === "boolean"),
+  `total=${todasAulas.length}`
+);
+
+const vista1 = await req("POST", `/aulas/${aulaFis.id}/vista`, { token: tokenA });
 check("registra vista 200", vista1.status === 200, JSON.stringify(vista1));
-await req("POST", "/aulas/1/vista", { token: tokenA });
+await req("POST", `/aulas/${aulaFis.id}/vista`, { token: tokenA });
 
 const perfilSelf = await req("GET", `/perfil/${userIdA}`, { token: tokenA });
 const nomesConq = (perfilSelf.data?.conquistas ?? []).map((c) => c.nome);
@@ -106,18 +117,23 @@ check("perfil inexistente 404", perfil404.status === 404, JSON.stringify(perfil4
 const perfilNoAuth = await req("GET", `/perfil/${userIdA}`);
 check("perfil sem token 401", perfilNoAuth.status === 401, JSON.stringify(perfilNoAuth));
 
-const gated = await req("GET", "/aulas/2", { token: tokenA });
+const gated = await req("GET", `/aulas/${aulaQui.id}`, { token: tokenA });
 check("aula sem matricula 400", gated.status === 400, JSON.stringify(gated));
 
-const aula = await req("GET", "/aulas/1", { token: tokenA });
-check("aula com matricula 200", aula.status === 200 && aula.data?.id === 1, JSON.stringify(aula).slice(0, 300));
-
-const perg = await req("GET", "/aulas/1/perguntas", { token: tokenA });
+const aula = await req("GET", `/aulas/${aulaFis.id}`, { token: tokenA });
 check(
-  "pergunta com Q e A",
-  perg.status === 200 && !!perg.data?.Q?.enunciado && Array.isArray(perg.data?.A) && perg.data.A.length === 4,
-  JSON.stringify(perg).slice(0, 300)
+  "aula com markdown real",
+  aula.status === 200 && aula.data?.id === aulaFis.id &&
+  typeof aula.data?.markdown === "string" && aula.data.markdown.startsWith("# "),
+  JSON.stringify(aula.data).slice(0, 200)
 );
+
+const listaAulas2 = await req("GET", "/aulas", { token: tokenA });
+const refetchFis = (Array.isArray(listaAulas2.data) ? listaAulas2.data : []).find((a) => a.id === aulaFis.id);
+check("aula vista marcada na lista", refetchFis?.vista === true, JSON.stringify(refetchFis).slice(0, 200));
+
+const perg = await req("GET", `/aulas/${aulaFis.id}/perguntas`, { token: tokenA });
+check("quiz vazio 400 (sem questoes ainda)", perg.status === 400, JSON.stringify(perg).slice(0, 200));
 
 await req("PATCH", "/user/update", { token: tokenA, body: { nome: "Smoke A Editado", admin: true, pontuacao: 9999 } });
 const afterPatch = await req("GET", `/user/${encodeURIComponent(EMAIL_A)}`);
