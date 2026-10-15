@@ -1,10 +1,12 @@
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcrypt";
+import fs from "fs";
+import path from "path";
 
 const prisma = new PrismaClient();
 
-// Seed mínimo de exemplo para desenvolvimento local.
-// Idempotente: pode rodar quantas vezes quiser (usa upsert por id).
+// Seed de conteúdo real para desenvolvimento local.
+// Idempotente: pode rodar quantas vezes quiser.
 
 const MATERIAS = [
   { id: 1, nome: "Física" },
@@ -12,52 +14,10 @@ const MATERIAS = [
   { id: 3, nome: "Matemática" },
 ];
 
-const AULAS = [
-  {
-    id: 1,
-    nome: "Cinemática — exemplo",
-    materia_id: 1,
-    contexto: "Aula de exemplo para desenvolvimento local.",
-    conteudo_1: "Conceitos de posição, velocidade e aceleração.",
-    conteudo_2: "Exemplo de movimento uniforme.",
-  },
-  {
-    id: 2,
-    nome: "Estequiometria — exemplo",
-    materia_id: 2,
-    contexto: "Aula de exemplo para desenvolvimento local.",
-    conteudo_1: "Conceito de mol e massa molar.",
-    conteudo_2: "Exemplo de balanceamento simples.",
-  },
-  {
-    id: 3,
-    nome: "Função afim — exemplo",
-    materia_id: 3,
-    contexto: "Aula de exemplo para desenvolvimento local.",
-    conteudo_1: "Definição de função afim f(x) = ax + b.",
-    conteudo_2: "Exemplo com a = 2 e b = 1.",
-  },
-];
-
-const QUESTOES = [
-  { id: 1, materia_id: 1, aula_id: 1, enunciado: "Exemplo: o que é velocidade média?" },
-  { id: 2, materia_id: 2, aula_id: 2, enunciado: "Exemplo: o que é 1 mol?" },
-  { id: 3, materia_id: 3, aula_id: 3, enunciado: "Exemplo: quanto vale f(1) em f(x) = 2x + 1?" },
-];
-
-const ALTERNATIVAS = [
-  { questao_id: 1, resposta: "Distância dividida pelo tempo", verdadeira: true },
-  { questao_id: 1, resposta: "Massa dividida pelo volume", verdadeira: false },
-  { questao_id: 1, resposta: "Força vezes deslocamento", verdadeira: false },
-  { questao_id: 1, resposta: "Energia dividida pela carga", verdadeira: false },
-  { questao_id: 2, resposta: "6,02 x 10^23 entidades", verdadeira: true },
-  { questao_id: 2, resposta: "1 grama de qualquer substância", verdadeira: false },
-  { questao_id: 2, resposta: "1 litro de qualquer gás", verdadeira: false },
-  { questao_id: 2, resposta: "A massa do próton", verdadeira: false },
-  { questao_id: 3, resposta: "3", verdadeira: true },
-  { questao_id: 3, resposta: "2", verdadeira: false },
-  { questao_id: 3, resposta: "1", verdadeira: false },
-  { questao_id: 3, resposta: "4", verdadeira: false },
+const PASTAS: Array<{ dir: string; materia_id: number }> = [
+  { dir: "Fisica", materia_id: 1 },
+  { dir: "Quimica", materia_id: 2 },
+  { dir: "2-Matematica", materia_id: 3 },
 ];
 
 const CONQUISTAS = [
@@ -67,6 +27,25 @@ const CONQUISTAS = [
   { nome: "maratonista", descricao: "Assistiu a 5 aulas diferentes", icone: "🏃" },
 ];
 
+function tituloDoArquivo(caminho: string, conteudo: string): string {
+  const h1 = conteudo.split("\n").find((l) => l.startsWith("# "));
+  if (h1) return h1.replace(/^# /, "").trim();
+  return path.basename(caminho, ".md");
+}
+
+function resumoDaAula(conteudo: string): string | null {
+  const linhas = conteudo.split("\n");
+  const idx = linhas.findIndex((l) => l.trim().toLowerCase() === "## o que é");
+  if (idx < 0) return null;
+  const texto = linhas
+    .slice(idx + 1)
+    .filter((l) => l.trim().length > 0 && !l.startsWith("#"))
+    .slice(0, 3)
+    .join(" ");
+  const limpo = texto.replace(/\*\*(.+?)\*\*/g, "$1").trim();
+  return limpo.length > 0 ? limpo.slice(0, 280) : null;
+}
+
 async function main() {
   for (const m of MATERIAS) {
     await prisma.materias.upsert({
@@ -75,26 +54,33 @@ async function main() {
       create: m,
     });
   }
-  for (const a of AULAS) {
-    await prisma.aulas.upsert({
-      where: { id: a.id },
-      update: { ...a },
-      create: a,
-    });
+
+  // Troca as aulas de exemplo pelo conteúdo real dos MDs.
+  await prisma.respperg.deleteMany({});
+  await prisma.questoes.deleteMany({});
+  await prisma.aulas.deleteMany({});
+
+  const base = path.join(__dirname, "..", "content");
+  let total = 0;
+  for (const pasta of PASTAS) {
+    const dir = path.join(base, pasta.dir);
+    const arquivos = fs.readdirSync(dir).filter((f) => f.endsWith(".md")).sort();
+    for (const arquivo of arquivos) {
+      const caminho = path.join(dir, arquivo);
+      const markdown = fs.readFileSync(caminho, "utf8");
+      await prisma.aulas.create({
+        data: {
+          nome: tituloDoArquivo(caminho, markdown),
+          materia_id: pasta.materia_id,
+          resumo: resumoDaAula(markdown),
+          markdown,
+        },
+      });
+      total += 1;
+    }
   }
-  for (const q of QUESTOES) {
-    await prisma.questoes.upsert({
-      where: { id: q.id },
-      update: { ...q },
-      create: q,
-    });
-  }
-  for (const alt of ALTERNATIVAS) {
-    const existing = await prisma.respperg.findFirst({
-      where: { questao_id: alt.questao_id, resposta: alt.resposta },
-    });
-    if (!existing) await prisma.respperg.create({ data: alt });
-  }
+  console.log(`Aulas importadas: ${total}.`);
+
   for (const c of CONQUISTAS) {
     await prisma.conquista.upsert({
       where: { nome: c.nome },

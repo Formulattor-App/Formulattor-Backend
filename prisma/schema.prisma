@@ -14,6 +14,8 @@ model aulas {
   contexto   String?
   conteudo_1 String?
   conteudo_2 String?
+  resumo     String?
+  markdown   String?
   materias   materias   @relation(fields: [materia_id], references: [id], onDelete: Restrict, onUpdate: Cascade)
   questoes   questoes[]
   vistas     aula_vista[]
