@@ -132,14 +132,166 @@ const listaAulas2 = await req("GET", "/aulas", { token: tokenA });
 const refetchFis = (Array.isArray(listaAulas2.data) ? listaAulas2.data : []).find((a) => a.id === aulaFis.id);
 check("aula vista marcada na lista", refetchFis?.vista === true, JSON.stringify(refetchFis).slice(0, 200));
 
-const perg = await req("GET", `/aulas/${aulaFis.id}/perguntas`, { token: tokenA });
-check("quiz vazio 400 (sem questoes ainda)", perg.status === 400, JSON.stringify(perg).slice(0, 200));
+const { PrismaClient } = await import("@prisma/client");
+const prisma = new PrismaClient();
+
+const listaExercicios = await req("GET", "/exercicios", { token: tokenA });
+const aulasExercicios = Array.isArray(listaExercicios.data?.aulas) ? listaExercicios.data.aulas : [];
+const exercicioFis = aulasExercicios.find((a) => a.id === aulaFis.id);
+const exercicioQui = aulasExercicios.find((a) => a.id === aulaQui.id);
+check(
+  "exercicios: 43 aulas e 86 questoes",
+  listaExercicios.status === 200 &&
+    listaExercicios.data?.total === 86 &&
+    aulasExercicios.length === 43 &&
+    aulasExercicios.every((a) => a.total === 2) &&
+    exercicioFis?.matriculado === true &&
+    exercicioQui?.matriculado === false,
+  JSON.stringify(listaExercicios.data).slice(0, 400)
+);
+
+const detalheExercicios = await req("GET", `/exercicios/aula/${aulaFis.id}`, { token: tokenA });
+const exerciciosFis = Array.isArray(detalheExercicios.data?.exercicios) ? detalheExercicios.data.exercicios : [];
+check(
+  "exercicios da aula sem gabarito",
+  detalheExercicios.status === 200 &&
+    exerciciosFis.length === 2 &&
+    exerciciosFis.every((e) => Array.isArray(e.alternativas) && e.alternativas.length === 4) &&
+    !JSON.stringify(detalheExercicios.data).includes("verdadeira"),
+  JSON.stringify(detalheExercicios.data).slice(0, 400)
+);
+
+const detalheQui = await req("GET", `/exercicios/aula/${aulaQui.id}`, { token: tokenA });
+check(
+  "exercicios bloqueados sem matricula",
+  detalheQui.status === 200 &&
+    detalheQui.data?.aula?.matriculado === false &&
+    Array.isArray(detalheQui.data?.exercicios) &&
+    detalheQui.data.exercicios.length === 0,
+  JSON.stringify(detalheQui.data).slice(0, 300)
+);
+
+const qFis = await prisma.questoes.findFirst({
+  where: { aula_id: aulaFis.id },
+  include: { respperg: true },
+  orderBy: { id: "asc" },
+});
+const qFis2 = await prisma.questoes.findFirst({
+  where: { aula_id: aulaFis.id, id: { not: qFis?.id } },
+  include: { respperg: true },
+  orderBy: { id: "asc" },
+});
+const qQui = await prisma.questoes.findFirst({
+  where: { aula_id: aulaQui.id },
+  include: { respperg: true },
+});
+const certaFis = qFis?.respperg.find((a) => a.verdadeira);
+const erradaFis = qFis?.respperg.find((a) => !a.verdadeira);
+const certaFis2 = qFis2?.respperg.find((a) => a.verdadeira);
+const certaQui = qQui?.respperg.find((a) => a.verdadeira);
+const qFisId = qFis?.id ?? 0;
+const qFis2Id = qFis2?.id ?? 0;
+const qQuiId = qQui?.id ?? 0;
+
+check(
+  "base tem gabarito para o smoke",
+  Boolean(qFis && qFis2 && qQui && certaFis && erradaFis && certaFis2 && certaQui),
+  `qFis=${qFisId} qFis2=${qFis2Id} qQui=${qQuiId}`
+);
+
+const respostaErrada = await req("POST", `/exercicios/${qFisId}/responder`, {
+  token: tokenA,
+  body: { alternativa_id: erradaFis?.id ?? 0 },
+});
+check(
+  "resposta errada nao pontua",
+  respostaErrada.status === 200 &&
+    respostaErrada.data?.correta === false &&
+    respostaErrada.data?.pontos_ganhos === 0 &&
+    respostaErrada.data?.pontuacao === 0 &&
+    respostaErrada.data?.alternativa_correta_id === certaFis?.id,
+  JSON.stringify(respostaErrada).slice(0, 300)
+);
+
+const respostaCerta = await req("POST", `/exercicios/${qFisId}/responder`, {
+  token: tokenA,
+  body: { alternativa_id: certaFis?.id ?? 0 },
+});
+check(
+  "primeiro acerto soma 10",
+  respostaCerta.status === 200 &&
+    respostaCerta.data?.correta === true &&
+    respostaCerta.data?.pontos_ganhos === 10 &&
+    respostaCerta.data?.pontuacao === 10 &&
+    respostaCerta.data?.ja_acertou === false,
+  JSON.stringify(respostaCerta).slice(0, 300)
+);
+
+const respostaRepetida = await req("POST", `/exercicios/${qFisId}/responder`, {
+  token: tokenA,
+  body: { alternativa_id: certaFis?.id ?? 0 },
+});
+check(
+  "acerto repetido nao farma pontos",
+  respostaRepetida.status === 200 &&
+    respostaRepetida.data?.pontos_ganhos === 0 &&
+    respostaRepetida.data?.pontuacao === 10 &&
+    respostaRepetida.data?.ja_acertou === true,
+  JSON.stringify(respostaRepetida).slice(0, 300)
+);
+
+const respostaCerta2 = await req("POST", `/exercicios/${qFis2Id}/responder`, {
+  token: tokenA,
+  body: { alternativa_id: certaFis2?.id ?? 0 },
+});
+check(
+  "segundo acerto soma 20",
+  respostaCerta2.status === 200 &&
+    respostaCerta2.data?.pontos_ganhos === 10 &&
+    respostaCerta2.data?.pontuacao === 20,
+  JSON.stringify(respostaCerta2).slice(0, 300)
+);
+
+const respostaSemMatricula = await req("POST", `/exercicios/${qQuiId}/responder`, {
+  token: tokenA,
+  body: { alternativa_id: certaQui?.id ?? 0 },
+});
+check("resposta sem matricula 400", respostaSemMatricula.status === 400, JSON.stringify(respostaSemMatricula));
+
+const respostaAlternativaAlheia = await req("POST", `/exercicios/${qFisId}/responder`, {
+  token: tokenA,
+  body: { alternativa_id: certaFis2?.id ?? 0 },
+});
+check(
+  "alternativa de outra questao 400",
+  respostaAlternativaAlheia.status === 400,
+  JSON.stringify(respostaAlternativaAlheia)
+);
+
+const resumoExercicios = await req("GET", "/exercicios/resumo", { token: tokenA });
+check(
+  "resumo de exercicios",
+  resumoExercicios.status === 200 &&
+    resumoExercicios.data?.total === 86 &&
+    resumoExercicios.data?.respondidos === 2 &&
+    resumoExercicios.data?.acertos === 2 &&
+    resumoExercicios.data?.pontuacao === 20,
+  JSON.stringify(resumoExercicios).slice(0, 300)
+);
+
+const listaDepois = await req("GET", "/exercicios", { token: tokenA });
+const fisDepois = (listaDepois.data?.aulas ?? []).find((a) => a.id === aulaFis.id);
+check(
+  "aula concluida na lista",
+  fisDepois?.acertos === 2 && fisDepois?.concluida === true && listaDepois.data?.pontuacao === 20,
+  JSON.stringify(fisDepois).slice(0, 300)
+);
 
 await req("PATCH", "/user/update", { token: tokenA, body: { nome: "Smoke A Editado", admin: true, pontuacao: 9999 } });
 const afterPatch = await req("GET", `/user/${encodeURIComponent(EMAIL_A)}`);
 check(
   "whitelist ignora admin/pontuacao",
-  afterPatch.data?.nome === "Smoke A Editado" && afterPatch.data?.admin === false && (afterPatch.data?.pontuacao ?? 0) === 0,
+  afterPatch.data?.nome === "Smoke A Editado" && afterPatch.data?.admin === false && (afterPatch.data?.pontuacao ?? 0) === 20,
   JSON.stringify(afterPatch).slice(0, 300)
 );
 
@@ -232,8 +384,6 @@ check(
 const histBlocked = await req("GET", `/chat/${conversaId}/mensagens`, { token: tokenC });
 check("historico fora da conversa 403", histBlocked.status === 403, JSON.stringify(histBlocked));
 
-const { PrismaClient } = await import("@prisma/client");
-const prisma = new PrismaClient();
 const bruta = await prisma.mensagem.findFirst({ where: { conversa_id: conversaId }, select: { texto: true } });
 check(
   "mensagem cifrada em repouso",
