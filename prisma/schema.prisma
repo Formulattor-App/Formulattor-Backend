@@ -9,6 +9,7 @@ datasource db {
 
 model aulas {
   id         Int      @id @default(autoincrement())
+  slug       String?  @unique
   nome       String?
   materia_id Int
   contexto   String?
@@ -40,13 +41,18 @@ model matriculas {
 
 model questoes {
   id         Int         @id @default(autoincrement())
+  codigo     String?     @unique
   materia_id Int
   enunciado  String
+  explicacao String?
   aula_id    Int
   aulas      aulas       @relation(fields: [aula_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
   materias   materias    @relation(fields: [materia_id], references: [id], onDelete: Restrict, onUpdate: Cascade)
   respostas  respostas[]
   respperg   respperg[]
+  acertos    exercicio_acerto[]
+
+  @@index([aula_id])
 }
 
 model respostas {
@@ -58,6 +64,8 @@ model respostas {
   questoes     questoes @relation(fields: [questao_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
   respperg     respperg @relation(fields: [respperg_id], references: [id], onDelete: Restrict, onUpdate: Cascade)
   usuario      usuario  @relation(fields: [usuario_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([usuario_id, questao_id])
 }
 
 model respperg {
@@ -82,10 +90,22 @@ model usuario {
   admin          Boolean      @default(false)
   matriculas     matriculas[]
   respostas      respostas[]
+  acertos        exercicio_acerto[]
   conquistas     conquista_usuario[]
   vistas         aula_vista[]
   participacoes  participante[]
   mensagens      mensagem[]
+}
+
+model exercicio_acerto {
+  usuario_id Int
+  questao_id Int
+  pontos     Int      @default(10)
+  data       DateTime @default(now())
+  usuario    usuario  @relation(fields: [usuario_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  questao    questoes @relation(fields: [questao_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([usuario_id, questao_id])
 }
 
 model conquista {

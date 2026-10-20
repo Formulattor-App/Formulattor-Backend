@@ -2,22 +2,18 @@ import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcrypt";
 import fs from "fs";
 import path from "path";
+import { CONTEUDO } from "./conteudo";
+import { EXERCICIOS, validarExercicios } from "./exercicios";
 
 const prisma = new PrismaClient();
 
 // Seed de conteúdo real para desenvolvimento local.
-// Idempotente: pode rodar quantas vezes quiser.
+// Idempotente por slug/código: não apaga aulas, tentativas nem pontos.
 
 const MATERIAS = [
   { id: 1, nome: "Física" },
   { id: 2, nome: "Química" },
   { id: 3, nome: "Matemática" },
-];
-
-const PASTAS: Array<{ dir: string; materia_id: number }> = [
-  { dir: "Fisica", materia_id: 1 },
-  { dir: "Quimica", materia_id: 2 },
-  { dir: "2-Matematica", materia_id: 3 },
 ];
 
 const CONQUISTAS = [
@@ -43,10 +39,28 @@ function resumoDaAula(conteudo: string): string | null {
     .slice(0, 3)
     .join(" ");
   const limpo = texto.replace(/\*\*(.+?)\*\*/g, "$1").trim();
-  return limpo.length > 0 ? limpo.slice(0, 280) : null;
+  if (!limpo) return null;
+  if (limpo.length <= 240) return limpo;
+  const corte = limpo.slice(0, 240);
+  const ultimoEspaco = corte.lastIndexOf(" ");
+  return `${(ultimoEspaco > 160 ? corte.slice(0, ultimoEspaco) : corte).trim()}…`;
+}
+
+async function garantirMatriculasDoAdmin(usuarioId: number) {
+  for (const materia_id of [1, 2, 3]) {
+    const existente = await prisma.matriculas.findFirst({
+      where: { usuario_id: usuarioId, materia_id },
+      select: { id: true },
+    });
+    if (!existente) {
+      await prisma.matriculas.create({ data: { usuario_id: usuarioId, materia_id } });
+    }
+  }
 }
 
 async function main() {
+  validarExercicios();
+
   for (const m of MATERIAS) {
     await prisma.materias.upsert({
       where: { id: m.id },
@@ -55,31 +69,100 @@ async function main() {
     });
   }
 
-  // Troca as aulas de exemplo pelo conteúdo real dos MDs.
-  await prisma.respperg.deleteMany({});
-  await prisma.questoes.deleteMany({});
-  await prisma.aulas.deleteMany({});
-
   const base = path.join(__dirname, "..", "content");
-  let total = 0;
-  for (const pasta of PASTAS) {
-    const dir = path.join(base, pasta.dir);
-    const arquivos = fs.readdirSync(dir).filter((f) => f.endsWith(".md")).sort();
-    for (const arquivo of arquivos) {
-      const caminho = path.join(dir, arquivo);
-      const markdown = fs.readFileSync(caminho, "utf8");
-      await prisma.aulas.create({
-        data: {
-          nome: tituloDoArquivo(caminho, markdown),
-          materia_id: pasta.materia_id,
-          resumo: resumoDaAula(markdown),
-          markdown,
-        },
-      });
-      total += 1;
+  const aulasPorSlug = new Map<string, number>();
+  let aulasNovas = 0;
+  let aulasAtualizadas = 0;
+
+  for (const item of CONTEUDO) {
+    const caminho = path.join(base, item.dir, item.arquivo);
+    const markdown = fs.readFileSync(caminho, "utf8");
+    const nome = tituloDoArquivo(caminho, markdown);
+    const resumo = resumoDaAula(markdown);
+
+    // Antes do slug, a aula era identificada por nome + matéria. O findFirst
+    // com OR faz o backfill sem duplicar as 43 aulas já existentes.
+    const existente = await prisma.aulas.findFirst({
+      where: {
+        OR: [{ slug: item.slug }, { nome, materia_id: item.materia_id }],
+      },
+      select: { id: true },
+    });
+
+    const data = {
+      slug: item.slug,
+      nome,
+      materia_id: item.materia_id,
+      resumo,
+      markdown,
+    };
+
+    if (existente) {
+      await prisma.aulas.update({ where: { id: existente.id }, data });
+      aulasPorSlug.set(item.slug, existente.id);
+      aulasAtualizadas += 1;
+    } else {
+      const criada = await prisma.aulas.create({ data });
+      aulasPorSlug.set(item.slug, criada.id);
+      aulasNovas += 1;
     }
   }
-  console.log(`Aulas importadas: ${total}.`);
+
+  // Aulas de exemplo de versões antigas do seed não fazem parte do conteúdo.
+  const exemplos = await prisma.aulas.deleteMany({
+    where: { nome: { contains: "exemplo" } },
+  });
+
+  // Questões antigas não tinham código; as novas são todas versionadas.
+  const legadas = await prisma.questoes.deleteMany({ where: { codigo: null } });
+
+  let exerciciosNovos = 0;
+  let exerciciosExistentes = 0;
+
+  for (const exercicio of EXERCICIOS) {
+    const aulaId = aulasPorSlug.get(exercicio.aulaSlug);
+    if (!aulaId) {
+      throw new Error(`Aula não encontrada para o exercício ${exercicio.codigo}.`);
+    }
+
+    const existente = await prisma.questoes.findUnique({
+      where: { codigo: exercicio.codigo },
+      select: { id: true },
+    });
+
+    if (existente) {
+      // Mantém o texto em sincronia com o arquivo, mas preserva alternativas,
+      // tentativas e acertos já gravados.
+      await prisma.questoes.update({
+        where: { id: existente.id },
+        data: {
+          aula_id: aulaId,
+          materia_id: CONTEUDO.find((c) => c.slug === exercicio.aulaSlug)!.materia_id,
+          enunciado: exercicio.enunciado,
+          explicacao: exercicio.explicacao,
+        },
+      });
+      exerciciosExistentes += 1;
+      continue;
+    }
+
+    await prisma.questoes.create({
+      data: {
+        codigo: exercicio.codigo,
+        aula_id: aulaId,
+        materia_id: CONTEUDO.find((c) => c.slug === exercicio.aulaSlug)!.materia_id,
+        enunciado: exercicio.enunciado,
+        explicacao: exercicio.explicacao,
+        respperg: {
+          create: exercicio.alternativas.map((resposta, indice) => ({
+            resposta,
+            verdadeira: indice === exercicio.correta,
+          })),
+        },
+      },
+    });
+    exerciciosNovos += 1;
+  }
 
   for (const c of CONQUISTAS) {
     await prisma.conquista.upsert({
@@ -92,7 +175,7 @@ async function main() {
   const adminEmail = "admin@admin";
   const adminExiste = await prisma.usuario.findUnique({ where: { email: adminEmail } });
   if (!adminExiste) {
-    await prisma.usuario.create({
+    const admin = await prisma.usuario.create({
       data: {
         nome: "Admin",
         email: adminEmail,
@@ -102,10 +185,22 @@ async function main() {
         email_amizades: [],
       },
     });
-  } else if (!adminExiste.admin) {
-    await prisma.usuario.update({ where: { email: adminEmail }, data: { admin: true } });
+    await garantirMatriculasDoAdmin(admin.id);
+  } else {
+    if (!adminExiste.admin) {
+      await prisma.usuario.update({ where: { email: adminEmail }, data: { admin: true } });
+    }
+    await garantirMatriculasDoAdmin(adminExiste.id);
   }
-  console.log("Seed de exemplo aplicado.");
+
+  console.log(
+    [
+      `Aulas: ${CONTEUDO.length} (${aulasNovas} novas, ${aulasAtualizadas} atualizadas).`,
+      `Exercícios: ${EXERCICIOS.length} (${exerciciosNovos} novos, ${exerciciosExistentes} existentes).`,
+      `Exemplos removidos: ${exemplos.count}. Questões legadas removidas: ${legadas.count}.`,
+      "Seed de conteúdo aplicado.",
+    ].join("\n")
+  );
 }
 
 main()
