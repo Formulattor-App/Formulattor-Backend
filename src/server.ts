@@ -5,7 +5,7 @@ import ChatSocket from "./websocket";
 import fastifyCookie from "@fastify/cookie";
 import fastifyJwt from "@fastify/jwt";
 import CourseRouter from "./routers/CourseRouter";
-import QuestionRouter from "./routers/QuestionRouter";
+import ExerciseRouter from "./routers/ExerciseRouter";
 import ClassRouter from "./routers/ClassRouter";
 import FriendRequestRouter from "./routers/FriendRequestRouter";
 import ProfileRouter from "./routers/ProfileRouter";
@@ -37,7 +37,7 @@ async function init() {
 
     await app.register(UserRouter);
     await app.register(CourseRouter);
-    await app.register(QuestionRouter);
+    await app.register(ExerciseRouter);
     await app.register(ClassRouter);
     await app.register(FriendRequestRouter);
     await app.register(ProfileRouter);
